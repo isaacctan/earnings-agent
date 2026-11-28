@@ -9,6 +9,7 @@ import streamlit as st
 
 from agent.config import PROJECT_DIR, SetupError
 from agent.consensus import pull_consensus, save_consensus, seed_estimates
+from agent.decide import BLOCKING_RULES
 from agent.parse import html_to_text
 from agent.pipeline import run_on_text
 from agent.schemas import METRICS
@@ -164,15 +165,34 @@ with tab_agent:
 
     revisions = [r for r in result.get("revisions", []) if r["base"] is not None]
     final_values = {}
-    if revisions:
-        st.caption(
-            f"Our estimates for Q{revisions[0]['quarter']} {revisions[0]['fiscal_year']}. Each box starts at the "
-            "agent's proposal. Change any number before approving; approved numbers are added to our estimates."
+    locked = overall["rule"] in BLOCKING_RULES     # possible attack (R6) or wrong document (R10)
+    held = overall["call"] == "NEEDS REVIEW"       # boxes start at today's numbers
+
+    if locked:
+        # Nothing from this run may reach our estimates. Only a rejection can be recorded.
+        st.error(
+            f"Rule {overall['rule']} fired, so no estimate changes can be saved from this run. "
+            "Record a rejection below. If you have checked the release yourself, add numbers to estimates.csv directly."
         )
+        revisions = []
+    elif revisions:
+        if held:
+            st.caption(
+                f"Our estimates for Q{revisions[0]['quarter']} {revisions[0]['fiscal_year']}. The headline is "
+                "NEEDS REVIEW, so each box starts at the current number; the agent's suggestion is shown beside it. "
+                "Any save from this run needs a comment."
+            )
+        else:
+            st.caption(
+                f"Our estimates for Q{revisions[0]['quarter']} {revisions[0]['fiscal_year']}. Each box starts at the "
+                "agent's proposal. Change any number before approving; approved numbers are added to our estimates."
+            )
         for r in revisions:
             unit = METRICS[r["metric"]]["unit"]
             step, fmt = (0.01, "%.2f") if unit == "USD per share" else (0.1, "%.1f")
             change = f"{r['change_pct']:+.1f}%" if r["change_pct"] is not None else "no change"
+            if held and r["change_pct"] is not None:
+                change += " (not applied: needs review)"
             source = "ours" if r["base_source"] == "our estimate" else "consensus"
             name, current, proposal = st.columns([2, 2, 2])
             name.markdown(f"**{METRICS[r['metric']]['label']}**")
@@ -186,12 +206,15 @@ with tab_agent:
                    "Pull consensus or add estimates for next quarter to estimates.csv.")
 
     edited = any(abs(final_values[r["metric"]] - r["proposed"]) > 1e-9 for r in revisions)
-    choice = st.radio("Decision", ["Approve", "Reject"], horizontal=True)
+    options = ["Reject"] if locked else ["Approve", "Reject"]
+    choice = st.radio("Decision", options, horizontal=True)
     action = "Reject" if choice == "Reject" else ("Approve with edits" if edited else "Approve")
-    comment = st.text_input("Comment (required for edits and rejections)")
+    # A comment is always needed under NEEDS REVIEW; otherwise only for edits and rejections.
+    comment_needed = held or action != "Approve"
+    comment = st.text_input("Comment (required)" if held else "Comment (required for edits and rejections)")
     if st.button(f"Save: {action}"):
-        if action != "Approve" and not comment.strip():
-            st.error("Add a comment explaining the edit or rejection.")
+        if comment_needed and not comment.strip():
+            st.error("Add a comment explaining your decision.")
         else:
             record_decision(result, action, comment.strip())
             written = apply_revisions(result, final_values, action) if action != "Reject" else []

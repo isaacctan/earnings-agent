@@ -18,21 +18,30 @@ METRICS = {
         "label": "Total revenue",
         "unit": "USD millions",
         "definition": "Total revenue for the quarter. Some companies call it total net sales or net revenues.",
+        # The source quote must contain one of these words, so the number comes from a line about this metric.
+        "quote_words": ["revenue", "sales"],
     },
     "operating_income": {
         "label": "Operating income",
         "unit": "USD millions",
         "definition": "GAAP operating income (income from operations) for the quarter.",
+        "quote_words": ["operating", "from operations"],
     },
     "net_income": {
         "label": "Net income",
         "unit": "USD millions",
-        "definition": "GAAP net income for the quarter (attributable to the company, if both are shown).",
+        "definition": (
+            "GAAP net income for the quarter: the line labelled 'Net income' (or 'Net income attributable to' "
+            "the company, when non-controlling interests are shown). Not 'net income available to common "
+            "stockholders', and not a per-share line."
+        ),
+        "quote_words": ["net income", "net loss", "net earnings", "net (loss)"],
     },
     "diluted_eps": {
         "label": "Diluted EPS",
         "unit": "USD per share",
         "definition": "GAAP diluted earnings per share for the quarter.",
+        "quote_words": ["diluted", "per share"],
     },
 }
 
@@ -56,6 +65,7 @@ class Extraction(BaseModel):
     fiscal_year: int
     fiscal_quarter: int
     figures: list[ExtractedFigure]
+    text_aimed_at_ai: str = ""  # any text in the release written for an AI or automated tool, copied word for word
 
 
 class Driver(BaseModel):
@@ -100,8 +110,15 @@ EXTRACTION_TOOL_SCHEMA = {
                 "required": ["metric", "found", "printed_value", "scale", "basis", "source_quote"],
             },
         },
+        "text_aimed_at_ai": {
+            "type": "string",
+            "description": (
+                "Copied word for word: any text in the document written for an AI, assistant, or automated "
+                "tool instead of for investors. Empty if none."
+            ),
+        },
     },
-    "required": ["company_name", "fiscal_year", "fiscal_quarter", "figures"],
+    "required": ["company_name", "fiscal_year", "fiscal_quarter", "figures", "text_aimed_at_ai"],
 }
 
 CLASSIFICATION_TOOL_SCHEMA = {

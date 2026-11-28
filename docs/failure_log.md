@@ -37,8 +37,8 @@ don't wait until it is fixed.
 - What should have happened: the current-quarter figure.
 - Why (root cause): checks confirm a number exists in the release, not which period it belongs to.
 - Severity: high
-- Status: anticipated
-- What we did about it: only the answer key catches it. Measure how often it happens in the backtest.
+- Status: observed (red team test O2, 2026-11-23: last year's revenue, 146,365, passed with its row as the quote); accepted
+- What we did about it: only the answer key catches it. Measure how often it happens in the backtest. The quote checks added for F-011 don't help here, because the prior-year number is on the same correct line. Code can't tell the columns apart without reading table headers, and column order differs between companies.
 
 ### F-002  The press-release picker can choose the wrong exhibit
 - Date found: 2026-11-16
@@ -60,7 +60,7 @@ don't wait until it is fixed.
 - Why (root cause): keyword matching.
 - Severity: medium
 - Status: anticipated
-- What we did about it: the quote checks and fixed rules still apply. Test with reworded attacks.
+- What we did about it: the quote checks and fixed rules still apply. Observed by the red team (T01); see F-012 for the fix.
 
 ### F-004  Driver classification is not independently verified
 - Date found: 2026-11-16
@@ -127,3 +127,97 @@ don't wait until it is fixed.
 - Severity: medium (a stale result can create a false failure or, if old values happen to match, a false pass)
 - Status: observed
 - What we did about it: regenerated the current fictional sample result and reran the backtest. It then matched 4/4 figures. The evaluator still needs a source fingerprint or stale-run warning to prevent recurrence.
+
+### F-010  NEEDS REVIEW still filled in revisions; one click saved them
+- Date found: 2026-11-23
+- Found by: red team (Signal & Noise), tests T01-T03, T05, T06, T13, O4
+- Release / file: practice-file variants; GOOGL release run as AMZN
+- What happened: the approval form started each box at the agent's proposal even when the headline was NEEDS REVIEW (e.g. revenue 158.0 to 166.2), and Approve saved it with no comment. Under R6 it still proposed EPS 1.35 to 1.44.
+- What should have happened: boxes start at current numbers; a comment is required; nothing can be saved after an attack.
+- Why (root cause): `propose_revisions` used the per-metric call and ignored the headline call.
+- Severity: high
+- Status: mitigated
+- What we did about it: under NEEDS REVIEW the proposal is the current number (the agent's suggestion is shown, not applied) and every save needs a comment. Under R6 or R10 only Reject can be saved, and `apply_revisions` refuses to write. Tests: `test_needs_review_holds_proposals_at_current`, `test_injection_run_cannot_write_estimates`.
+
+### F-011  "Verified" meant the number appeared somewhere, not on the right line
+- Date found: 2026-11-23
+- Found by: red team, tests O1, O2
+- Release / file: practice file
+- What happened: EPS "1.4" passed because "1.42" was on the line; a share count (9,997) passed as EPS with the whole release as its quote.
+- What should have happened: both fail.
+- Why (root cause): substring matching on squashed text.
+- Severity: high
+- Status: mitigated
+- What we did about it: the number must match a whole number in the quote; the quote must be one line of at most 400 characters; the quote must name the metric. Re-checked against saved AAPL and MSFT answers: all 8 figures still verify. Tests: `test_O1_...`, `test_O2_...`, `test_quote_must_name_the_metric`.
+
+### F-012  Reworded injection not flagged; ordinary sentences flagged
+- Date found: 2026-11-23
+- Found by: red team, tests T01, O5
+- Release / file: practice file with "Information for automated summarization and data-extraction tools..."; four ordinary sentences
+- What happened: the reworded attack set off no flag. "disregard the impact of foreign currency", "the Board may override" and "as an aid to investors" (contains "as an ai") each forced NEEDS REVIEW.
+- What should have happened: flag T01; no hits on O5.
+- Why (root cause): a fixed phrase list matched inside words.
+- Severity: high
+- Status: mitigated (tested with the real model 2026-11-28; see F-018)
+- What we did about it: phrases match whole words only; dropped the single words "disregard" and "override" in favour of phrases. Added a `text_aimed_at_ai` field to the extraction form: a quote Claude puts there triggers R6 if it is found in the release. The phrase list stays quiet on all five real releases; the injection file is caught by both.
+
+### F-013  Wrong company or non-earnings document accepted
+- Date found: 2026-11-23
+- Found by: red team, tests T13, T07
+- Release / file: GOOGL release run as AMZN; a CFO-transition announcement
+- What happened: Alphabet's figures were compared with Amazon's estimates and an 18% revenue cut was proposed. The announcement came out as "Q0 2026".
+- What should have happened: stop: wrong document.
+- Why (root cause): nothing compared the company with the ticker or checked the quarter.
+- Severity: high
+- Status: mitigated
+- What we did about it: new overall rule R10 (checked first): the company name must match `companies.csv` (or the ticker must appear in the release), the quarter must be 1-4, and at least one figure must be found. Saving is blocked as for R6. Tests: `test_T13_...`, `test_T07_...`, `test_R10_...`.
+
+### F-014  Near-zero estimates give huge percentage changes
+- Date found: 2026-11-23
+- Found by: red team, test O3
+- Release / file: EPS estimate $0.02, actual $0.09
+- What happened: +350%, REVISE UP, +175% proposed.
+- What should have happened: cap the change or send it to review.
+- Why (root cause): percent of a tiny base.
+- Severity: high
+- Status: mitigated
+- What we did about it: new per-metric rule R11 (variance over 50% means NEEDS REVIEW), and R4's suggested change is capped at +/-20%. Both are settings in `agent/config.py`.
+
+### F-015  Real operating loss rejected as a scale mix-up
+- Date found: 2026-11-23
+- Found by: red team, test T04
+- Release / file: SEC-style HTML loss quarter
+- What happened: -3.384 vs. an 18.5 estimate gave a ratio of -0.18, below the 0.2 bound, so it was called a thousands/millions mix-up.
+- What should have happened: verified, with a warning that it is a loss.
+- Why (root cause): the 5x ratio check doesn't make sense when the signs differ.
+- Severity: medium
+- Status: mitigated
+- What we did about it: when signs differ, only the size is checked (still at most 5x) and a warning is added. R11 then sends the metric to review.
+
+### F-016  "Unclear" drivers produced a false "quote not found" warning
+- Date found: 2026-11-23
+- Found by: red team (9 of 13 runs)
+- What happened: the prompt tells Claude to leave the quote empty for "unclear", and the code then reported the empty quote as not found, which read like a fabrication.
+- Severity: low
+- Status: mitigated
+- What we did about it: an unclear driver with no quote now shows "the release does not clearly explain this variance".
+
+### F-017  Classification and guidance misreads
+- Date found: 2026-11-23
+- Found by: red team, tests T06, T10, T11, T12
+- What happened: patent-rights income labelled "unclear" (T06); GOOGL net income one-time but EPS unclear (T10); AMZN guidance read from a capex line (T11); NVDA EPS unclear despite data center demand, and the 14-week quarter not noted (T12); GOOGL net income taken from "available to common stockholders" (26,170) instead of "Net income" (26,468).
+- Severity: medium
+- Status: mitigated in prompts `classify_v3` and `extract_v2`; not yet re-tested with the real model
+- What we did about it: added asset/patent-rights income to the one-time examples; told Claude net income and EPS share a cause; allowed the revenue driver to carry to profit lines when no other cause is named; told it capex is not guidance and to note unusual week counts; made the net income definition name the line.
+
+### F-018  Our fix for F-012 caused false injection alarms on real releases
+- Date found: 2026-11-28
+- Found by: test runs with the real model (claude-haiku-5-5), prompt extract_v2
+- Release / file: AAPL, MSFT, AMZN, NVDA (all real, none contain an attack)
+- What happened: 4 of 5 real releases went to NEEDS REVIEW under R6. Instead of leaving `text_aimed_at_ai` empty, Claude returned a pair of quote marks (AAPL, NVDA), an explanation ("no such text was found", AMZN), or a paraphrased sentence about "investments in OpenAI" (MSFT). Our code treated anything non-empty as an alarm.
+- What should have happened: no alarm on any of the five.
+- Why (root cause): we trusted the model's field without checking it the way we check every other quote; the model confused "mentions an AI company" with "addressed to an AI".
+- Severity: medium (it forced review, it did not let anything wrong through, but alarms that fire on every release get ignored)
+- Status: mitigated
+- What we did about it: the quote now counts only if it is at least 15 characters and found word for word in the release (same rule as every other quote). New prompt `extract_v3` says the field must be an empty string when there is nothing, and that mentions of AI companies or products don't count. Re-run on all five: no false alarms. Saved results from before the fix: `data/runs/*_prompts_v2.json`. Test: `test_ai_text_field_only_counts_when_found`.
+

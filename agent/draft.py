@@ -63,6 +63,10 @@ def build_note(result: dict) -> str:
             source = "ours" if r["base_source"] == "our estimate" else "consensus"
             lines.append(f"| {METRICS[r['metric']]['label']} | {_fmt(r['base'], unit)} | {source} | {_fmt(r['proposed'], unit)} |")
         lines.append("")
+        if first.get("locked"):
+            lines.append(f"Rule {overall['rule']} fired: no estimate changes can be saved from this run.")
+        elif first.get("held"):
+            lines.append("The headline is NEEDS REVIEW, so the proposals are held at the current numbers.")
         lines.append("Nothing is written to our estimates until an analyst approves these numbers.")
 
     lines += ["", "## Check before approving", ""]

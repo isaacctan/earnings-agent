@@ -32,7 +32,7 @@ A three-person student team with finance knowledge and no programming background
 | Path | Job |
 |---|---|
 | `agent/sec_client.py`, `agent/parse.py` | Step 1: fetch the release, turn it into text |
-| `agent/extract.py`, `prompts/extract_v1.md` | Step 2: model copies out figures |
+| `agent/extract.py`, `prompts/extract_v3.md` | Step 2: model copies out figures |
 | `agent/numbers.py`, `agent/variance.py`, `agent/validate.py` | Step 3: convert, compare, check |
 | `agent/classify.py`, `prompts/classify_v1.md` | Step 4: model explains variances, reads guidance |
 | `agent/decide.py` | Step 5: rules R0-R9 |
