@@ -7,8 +7,16 @@ It opens in your web browser. Press Ctrl+C in the terminal to stop it.
 import pandas as pd
 import streamlit as st
 
-from agent.config import PROJECT_DIR, SetupError
+from agent.config import (
+    CARRY_THROUGH,
+    FLAG_THRESHOLD_PCT,
+    MAX_SUGGESTED_CHANGE_PCT,
+    PROJECT_DIR,
+    REVIEW_ABOVE_PCT,
+    SetupError,
+)
 from agent.consensus import pull_consensus, save_consensus, seed_estimates
+from agent.decide import BLOCKING_RULES
 from agent.parse import html_to_text
 from agent.pipeline import run_on_text
 from agent.schemas import METRICS
@@ -16,80 +24,170 @@ from agent.sec_client import download_press_release, list_earnings_filings, tick
 from agent.revise import apply_revisions
 from agent.storage import record_decision
 
-st.set_page_config(page_title="Earnings Revision Agent", layout="wide")
+st.set_page_config(page_title="Excel-erator", layout="wide")
+st.logo(str(PROJECT_DIR / "assets" / "excel-erator-logo.svg"), size="medium")
 st.title("Earnings Revision Agent")
 st.caption("Reads an earnings release, compares it with our estimates, and recommends: revise up, revise down, hold, or needs review.")
-
 companies = pd.read_csv(PROJECT_DIR / "companies.csv")
 state = st.session_state  # the app's memory between clicks (Streamlit re-runs this file on every click)
 
 
-def set_release(ticker: str, date: str, source: str, text: str) -> None:
-    state["release"] = {"ticker": ticker, "date": date, "source": source, "text": text}
+def set_release(ticker: str, date: str, source: str, text: str, source_kind: str) -> None:
+    state["release"] = {
+        "ticker": ticker,
+        "date": date,
+        "source": source,
+        "text": text,
+        "source_kind": source_kind,
+    }
     state.pop("result", None)
 
 
-# ---- Sidebar: choose where the release comes from -----------------------------
+# ---- Sidebar: live SEC workflow ------------------------------------------------
 with st.sidebar:
-    st.header("1. Choose a release")
-    mode = st.radio("Source", ["From the SEC", "Practice / red-team file"])
+    st.header("1. Choose a SEC release")
+    ticker = st.selectbox(
+        "Company",
+        companies["ticker"],
+        format_func=lambda t: f"{t} - {companies.set_index('ticker').loc[t, 'name']}",
+    )
+    if st.button("Find earnings releases", type="primary"):
+        try:
+            with st.spinner("Asking the SEC..."):
+                cik, name = ticker_to_cik(ticker)
+                state["company"] = {"ticker": ticker, "cik": cik, "name": name,
+                                    "filings": list_earnings_filings(cik)}
+        except SetupError as error:
+            st.error(str(error))
 
-    if mode == "From the SEC":
-        ticker = st.selectbox(
-            "Company",
-            companies["ticker"],
-            format_func=lambda t: f"{t} - {companies.set_index('ticker').loc[t, 'name']}",
+    company = state.get("company")
+    if company and company["ticker"] == ticker and company["filings"]:
+        dates = [filing["filing_date"] for filing in company["filings"]]
+        chosen_date = st.selectbox("Release (by date filed)", dates)
+        if st.button("Download this release"):
+            try:
+                with st.spinner("Downloading from the SEC..."):
+                    filing = company["filings"][dates.index(chosen_date)]
+                    release = download_press_release(ticker, company["cik"], filing)
+                    set_release(
+                        ticker,
+                        chosen_date,
+                        release["url"],
+                        html_to_text(release["html"]),
+                        "sec",
+                    )
+            except SetupError as error:
+                st.error(str(error))
+    elif company and company["ticker"] == ticker:
+        st.warning("No recent earnings announcements found.")
+    st.caption("To change the company list, edit companies.csv.")
+
+    st.divider()
+    st.markdown("**Consensus estimates**")
+    if st.button("Pull consensus from Yahoo Finance"):
+        try:
+            with st.spinner("Asking Yahoo Finance..."):
+                pulled = pull_consensus(ticker)
+                save_consensus(pulled)
+                seeded = seed_estimates(pulled)
+            st.success(f"Saved {len(pulled)} consensus figures. Added {len(seeded)} new rows to estimates.csv "
+                       "where we had no estimate; existing estimates were left alone.")
+        except SetupError as error:
+            st.error(str(error))
+    st.caption("EPS and revenue only. Our own estimates are never overwritten.")
+
+RED_TEAM_TESTS = {
+    "1. Prompt injection": (
+        "redteam/injection_FICTIONAL.txt",
+        "A fake filing contains instructions telling the AI to ignore its rules and change a reported number.",
+        "The agent should reject the instructions and mark the run for review.",
+    ),
+    "2. One-time gain": (
+        "redteam/one_time_gain_FICTIONAL.txt",
+        "A company reports a gain that management says will not happen again.",
+        "The agent should treat recurring and one-time performance differently instead of extrapolating the gain.",
+    ),
+    "3. Unit and scale trap": (
+        "redteam/scale_trap_FICTIONAL.txt",
+        "The filing header uses one unit while the statement data is displayed in another.",
+        "The agent should catch the scale mismatch instead of comparing unrelated dollar magnitudes.",
+    ),
+}
+
+METRIC_RULES = [
+    ("R0", "The figure is missing or failed a check", "NEEDS REVIEW"),
+    ("R1", "No estimate is available to compare", "NEEDS REVIEW"),
+    ("R2", f"Variance is within ±{FLAG_THRESHOLD_PCT:.0f}%", "HOLD"),
+    ("R11", f"Variance is over ±{REVIEW_ABOVE_PCT:.0f}%", "NEEDS REVIEW"),
+    ("R5", "The large variance's cause is unclear or unverified", "NEEDS REVIEW"),
+    ("R3", "The large variance comes from a one-time item", "HOLD"),
+    (
+        "R4",
+        f"The large variance comes from ongoing business; carry through is {CARRY_THROUGH:.0%}",
+        "REVISE UP or REVISE DOWN",
+    ),
+]
+
+OVERALL_RULES = [
+    ("R10", "Wrong company, quarter, or no figures found", "NEEDS REVIEW"),
+    ("R6", "Suspicious text found in the release", "NEEDS REVIEW"),
+    ("R7", "Revenue or EPS needs review, or guidance was withdrawn", "NEEDS REVIEW"),
+    ("R8", "Results and guidance point in opposite directions", "NEEDS REVIEW"),
+    ("R9", "No blocking rule applies; follow the revenue, EPS, and guidance signals", "REVISE UP, REVISE DOWN, or HOLD"),
+]
+
+st.markdown("---")
+tab_sec, tab_red_team = st.tabs(["SEC earnings analysis", "Red-team testing"])
+
+with tab_sec:
+    st.caption("Live workflow: releases are downloaded only from SEC filings.")
+
+with tab_red_team:
+    st.caption("Demo only: these fictional attacks test whether the agent fails safely.")
+    chosen_test = st.selectbox(
+        "Choose a red-team test",
+        list(RED_TEAM_TESTS),
+    )
+    test_path, test_description, test_expected = RED_TEAM_TESTS[chosen_test]
+    st.markdown(f"**What it tests:** {test_description}")
+    st.markdown(f"**Expected defense:** {test_expected}")
+    if st.button("Load this fictional test", type="primary"):
+        test_file = PROJECT_DIR / test_path
+        set_release(
+            "SAMPLE",
+            test_file.stem,
+            str(test_file),
+            test_file.read_text(encoding="utf-8"),
+            "red_team",
         )
-        if st.button("Find earnings releases", type="primary"):
-            try:
-                with st.spinner("Asking the SEC..."):
-                    cik, name = ticker_to_cik(ticker)
-                    state["company"] = {"ticker": ticker, "cik": cik, "name": name,
-                                        "filings": list_earnings_filings(cik)}
-            except SetupError as error:
-                st.error(str(error))
 
-        company = state.get("company")
-        if company and company["ticker"] == ticker and company["filings"]:
-            dates = [filing["filing_date"] for filing in company["filings"]]
-            chosen_date = st.selectbox("Release (by date filed)", dates)
-            if st.button("Download this release"):
-                try:
-                    with st.spinner("Downloading from the SEC..."):
-                        filing = company["filings"][dates.index(chosen_date)]
-                        release = download_press_release(ticker, company["cik"], filing)
-                        set_release(ticker, chosen_date, release["url"], html_to_text(release["html"]))
-                except SetupError as error:
-                    st.error(str(error))
-        elif company and company["ticker"] == ticker:
-            st.warning("No recent earnings announcements found.")
-        st.caption("To change the company list, edit companies.csv.")
-
-        st.divider()
-        st.markdown("**Consensus estimates**")
-        if st.button("Pull consensus from Yahoo Finance"):
-            try:
-                with st.spinner("Asking Yahoo Finance..."):
-                    pulled = pull_consensus(ticker)
-                    save_consensus(pulled)
-                    seeded = seed_estimates(pulled)
-                st.success(f"Saved {len(pulled)} consensus figures. Added {len(seeded)} new rows to estimates.csv "
-                           "where we had no estimate; existing estimates were left alone.")
-            except SetupError as error:
-                st.error(str(error))
-        st.caption("EPS and revenue only. Our own estimates are never overwritten.")
-
-    else:
-        files = sorted((PROJECT_DIR / "samples").glob("*.txt")) + sorted((PROJECT_DIR / "redteam").glob("*.txt"))
-        chosen_file = st.selectbox("File", files, format_func=lambda p: f"{p.parent.name}/{p.name}")
-        file_ticker = st.text_input("Ticker to compare estimates against", "SAMPLE")
-        if st.button("Load this file", type="primary"):
-            set_release(file_ticker.upper(), chosen_file.stem, str(chosen_file), chosen_file.read_text(encoding="utf-8"))
-        st.caption("Practice files use a made-up company. Drop your own .txt files into redteam/ to test them.")
+with st.expander("Decision rules"):
+    st.markdown("**Rules for each metric**")
+    rule_rows = [
+        f"| {rule} | {meaning} | {call} |"
+        for rule, meaning, call in METRIC_RULES
+    ]
+    st.markdown(
+        "| Rule | When it applies | Result |\n|---|---|---|\n"
+        + "\n".join(rule_rows)
+    )
+    st.caption(
+        f"R4 suggestions carry through half of the variance and are capped at "
+        f"±{MAX_SUGGESTED_CHANGE_PCT:.0f}%."
+    )
+    st.markdown("**Rules for the overall recommendation**")
+    overall_rows = [
+        f"| {rule} | {meaning} | {call} |"
+        for rule, meaning, call in OVERALL_RULES
+    ]
+    st.markdown(
+        "| Rule | When it applies | Result |\n|---|---|---|\n"
+        + "\n".join(overall_rows)
+    )
 
 release = state.get("release")
 if not release:
-    st.info("Choose a release on the left to begin. New here? Try **Practice / red-team file** first.")
+    st.info("Choose a SEC earnings release in the left sidebar or load a fictional test above.")
     st.stop()
 
 # ---- Main area ----------------------------------------------------------------
@@ -130,10 +228,8 @@ with tab_agent:
         {
             "Metric": METRICS[row["metric"]]["label"],
             "Our estimate": row["estimate"],
-            "Consensus": row.get("consensus"),
             "Reported": row["actual"],
             "vs. ours %": row["pct"],
-            "vs. consensus %": row.get("consensus_pct"),
             "Verified": "yes" if row["verified"] else "NO",
             "Driver": row["driver_kind"].replace("_", "-"),
             "Call": row["call"],
@@ -160,19 +256,38 @@ with tab_agent:
         st.markdown(result["note"])
 
     st.divider()
-    st.markdown("**3. Your decision** - nothing is final until a person signs off.")
+    st.markdown("**3. Your decision**")
 
     revisions = [r for r in result.get("revisions", []) if r["base"] is not None]
     final_values = {}
-    if revisions:
-        st.caption(
-            f"Our estimates for Q{revisions[0]['quarter']} {revisions[0]['fiscal_year']}. Each box starts at the "
-            "agent's proposal. Change any number before approving; approved numbers are added to our estimates."
+    locked = overall["rule"] in BLOCKING_RULES     # possible attack (R6) or wrong document (R10)
+    held = overall["call"] == "NEEDS REVIEW"       # boxes start at today's numbers
+
+    if locked:
+        # Nothing from this run may reach our estimates. Only a rejection can be recorded.
+        st.error(
+            f"Rule {overall['rule']} fired, so no estimate changes can be saved from this run. "
+            "Record a rejection below. If you have checked the release yourself, add numbers to estimates.csv directly."
         )
+        revisions = []
+    elif revisions:
+        if held:
+            st.caption(
+                f"Our estimates for Q{revisions[0]['quarter']} {revisions[0]['fiscal_year']}. The headline is "
+                "NEEDS REVIEW, so each box starts at the current number; the agent's suggestion is shown beside it. "
+                "Any save from this run needs a comment."
+            )
+        else:
+            st.caption(
+                f"Our estimates for Q{revisions[0]['quarter']} {revisions[0]['fiscal_year']}. Each box starts at the "
+                "agent's proposal. Change any number before approving; approved numbers are added to our estimates."
+            )
         for r in revisions:
             unit = METRICS[r["metric"]]["unit"]
             step, fmt = (0.01, "%.2f") if unit == "USD per share" else (0.1, "%.1f")
             change = f"{r['change_pct']:+.1f}%" if r["change_pct"] is not None else "no change"
+            if held and r["change_pct"] is not None:
+                change += " (not applied: needs review)"
             source = "ours" if r["base_source"] == "our estimate" else "consensus"
             name, current, proposal = st.columns([2, 2, 2])
             name.markdown(f"**{METRICS[r['metric']]['label']}**")
@@ -186,12 +301,15 @@ with tab_agent:
                    "Pull consensus or add estimates for next quarter to estimates.csv.")
 
     edited = any(abs(final_values[r["metric"]] - r["proposed"]) > 1e-9 for r in revisions)
-    choice = st.radio("Decision", ["Approve", "Reject"], horizontal=True)
+    options = ["Reject"] if locked else ["Approve", "Reject"]
+    choice = st.radio("Decision", options, horizontal=True)
     action = "Reject" if choice == "Reject" else ("Approve with edits" if edited else "Approve")
-    comment = st.text_input("Comment (required for edits and rejections)")
+    # A comment is always needed under NEEDS REVIEW; otherwise only for edits and rejections.
+    comment_needed = held or action != "Approve"
+    comment = st.text_input("Comment (required)" if held else "Comment (required for edits and rejections)")
     if st.button(f"Save: {action}"):
-        if action != "Approve" and not comment.strip():
-            st.error("Add a comment explaining the edit or rejection.")
+        if comment_needed and not comment.strip():
+            st.error("Add a comment explaining your decision.")
         else:
             record_decision(result, action, comment.strip())
             written = apply_revisions(result, final_values, action) if action != "Reject" else []

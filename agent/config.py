@@ -48,6 +48,15 @@ FLAG_THRESHOLD_PCT = 5.0
 # estimates. 0.5 means "assume half of the surprise persists".
 CARRY_THROUGH = 0.5
 
+# The biggest change (in percent, either direction) the agent will ever suggest
+# for next quarter. Stops a tiny base, like EPS of $0.02, from producing a +175% proposal.
+MAX_SUGGESTED_CHANGE_PCT = 20.0
+
+# A variance bigger than this (in percent, either direction) is too large to act on
+# automatically: it is more often a wrong line, a near-zero estimate, or a loss-vs-profit
+# swing than a normal surprise. Rule R11 sends it to a person.
+REVIEW_ABOVE_PCT = 50.0
+
 PROMPTS_DIR = PROJECT_DIR / "prompts"
 RUNS_DIR = PROJECT_DIR / "data" / "runs"
 

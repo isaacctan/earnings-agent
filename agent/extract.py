@@ -4,7 +4,7 @@ from agent.config import PROMPTS_DIR
 from agent.llm import ask_claude
 from agent.schemas import EXTRACTION_TOOL_SCHEMA, METRICS, Extraction
 
-PROMPT_VERSION = "extract_v1"
+PROMPT_VERSION = "extract_v3"
 
 
 def wrap_document(release_text: str) -> str:

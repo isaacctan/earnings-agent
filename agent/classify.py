@@ -6,7 +6,7 @@ from agent.llm import ask_claude
 from agent.schemas import CLASSIFICATION_TOOL_SCHEMA, METRICS, Classification
 from agent.variance import Variance
 
-PROMPT_VERSION = "classify_v2"
+PROMPT_VERSION = "classify_v3"
 
 
 def classify_drivers(release_text: str, flagged: list[Variance]) -> Classification:

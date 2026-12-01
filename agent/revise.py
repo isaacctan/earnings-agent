@@ -3,13 +3,16 @@
 For each metric:
   base      = our current estimate for next quarter; if we don't have one yet, the consensus
   proposed  = base moved by the agent's suggested change (only for REVISE calls), else base unchanged
+If the headline call is NEEDS REVIEW, every proposal is held at the base: the agent's suggestion
+is shown, but a person has to type any change themselves (and explain it).
+If the headline rule is R6 (possible attack) or R10 (wrong document), nothing can be written at all.
 The analyst can change any proposed number before approving. Only approved numbers are written.
 """
 
 from datetime import date
 
 from agent.consensus import describe, load_consensus
-from agent.decide import REVISE_DOWN, REVISE_UP
+from agent.decide import BLOCKING_RULES, NEEDS_REVIEW, REVISE_DOWN, REVISE_UP
 from agent.estimates import append_estimates, load_estimate_rows
 from agent.periods import next_period
 from agent.schemas import METRICS
@@ -24,6 +27,8 @@ def propose_revisions(result: dict) -> list[dict]:
     ours = load_estimate_rows(result["ticker"], fiscal_year, quarter)
     street = load_consensus(result["ticker"], fiscal_year, quarter)
 
+    held = result["overall"]["call"] == NEEDS_REVIEW          # start every box at today's number
+    locked = result["overall"]["rule"] in BLOCKING_RULES       # no changes may be saved at all
     proposals = []
     for row in result["metrics"]:
         metric = row["metric"]
@@ -37,7 +42,7 @@ def propose_revisions(result: dict) -> list[dict]:
         change = row["suggested_change_pct"] if row["call"] in (REVISE_UP, REVISE_DOWN) else None
         if base is None:
             proposed = None
-        elif change is None:
+        elif change is None or held:
             proposed = base
         else:
             # abs() keeps the direction right when the base is negative (an estimated loss)
@@ -46,7 +51,7 @@ def propose_revisions(result: dict) -> list[dict]:
         proposals.append({
             "metric": metric, "fiscal_year": fiscal_year, "quarter": quarter, "base": base,
             "base_source": base_source, "change_pct": change, "agent_call": row["call"],
-            "rule": row["rule"], "proposed": proposed,
+            "rule": row["rule"], "proposed": proposed, "held": held, "locked": locked,
         })
     return proposals
 
@@ -57,6 +62,9 @@ def apply_revisions(result: dict, final_values: dict[str, float], action: str) -
     A number is written when it differs from our current estimate, or when the base was
     consensus (approving it makes it ours). Returns the rows written.
     """
+    if result["overall"]["rule"] in BLOCKING_RULES:
+        # A second lock behind the app's: never write numbers from a possible attack or the wrong document.
+        raise ValueError(f"Rule {result['overall']['rule']} fired on this run, so no estimates can be written from it.")
     period = f"Q{result['fiscal_quarter']} {result['fiscal_year']}"
     today = date.today().isoformat()
     rows = []
@@ -72,6 +80,8 @@ def apply_revisions(result: dict, final_values: dict[str, float], action: str) -
             agent_part = f"agent suggested {proposal['change_pct']:+.1f}% ({proposal['rule']})"
         else:
             agent_part = f"agent call {proposal['agent_call']} ({proposal['rule']}), no change suggested"
+        if proposal.get("held"):
+            agent_part += "; headline was NEEDS REVIEW, so the agent proposed no change"
         if proposal["proposed"] is not None and abs(value - proposal["proposed"]) > 1e-9:
             agent_part += f"; analyst set {value} instead of {proposal['proposed']}"
         source = "" if proposal["base_source"] == "our estimate" else f"; started from {proposal['base_source']}"

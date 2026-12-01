@@ -26,8 +26,11 @@ from agent.revise import propose_revisions
 from agent.schemas import METRICS
 from agent.sec_client import download_press_release, list_earnings_filings, ticker_to_cik
 from agent.storage import save_run
-from agent.validate import check_figure, find_suspicious_text, quote_is_in_document
+from agent.validate import check_document, check_figure, find_suspicious_text, quote_is_in_document
 from agent.variance import compute_variance
+
+# A quote shorter than this (e.g. one word) is too short to count as an attack found in the release.
+MIN_AI_TEXT_LENGTH = 15
 
 
 def run_on_text(ticker: str, release_date: str, release_text: str, source: str, save: bool = True) -> dict:
@@ -52,7 +55,15 @@ def run_on_text(ticker: str, release_date: str, release_text: str, source: str, 
             checks[metric] = check_figure(figure, release_text, estimate, actual)
         else:
             checks[metric] = {"verified": False, "problems": ["Claude returned no entry."], "warnings": []}
+    # Is this the right company and a real quarter? (fixed checks, no AI)
+    document_problems = check_document(ticker, extraction, release_text)
+    # Two ways to spot text aimed at the AI: a fixed phrase list, and Claude quoting it for us.
     suspicious = find_suspicious_text(release_text)
+    # Like every other quote, Claude's report only counts if the text is really in the release.
+    # (Claude sometimes returns "" or a note like "none found" instead of leaving the field empty.)
+    ai_text = extraction.text_aimed_at_ai.strip().strip('"\u201c\u201d\'')
+    if len(ai_text) >= MIN_AI_TEXT_LENGTH and quote_is_in_document(ai_text, release_text):
+        suspicious.append(f'Claude quoted text aimed at an AI: "{ai_text[:300]}"')
 
     # Step 4 - Classify (only variances that are flagged and whose figure passed its checks)
     flagged = [v for m, v in variances.items() if v.flagged and checks[m]["verified"] and v.pct is not None]
@@ -72,7 +83,11 @@ def run_on_text(ticker: str, release_date: str, release_text: str, source: str, 
         flags += [f"{label}: {problem}" for problem in check["problems"]]
         flags += [f"{label}: {warning}" for warning in check["warnings"] if figure and figure.found]
         if variance.flagged and driver and not driver_ok:
-            flags.append(f"{label}: the quote supporting the driver was not found in the release.")
+            if driver.kind == "unclear" and not driver.source_quote.strip():
+                # Claude said it couldn't find a cause, as the prompt tells it to. Not a fabrication.
+                flags.append(f"{label}: the release does not clearly explain this variance.")
+            else:
+                flags.append(f"{label}: the quote supporting the driver was not found in the release.")
         method = estimate_rows.get(metric, {}).get("method", "")
         if method.startswith("Consensus seed"):
             if "ADJUSTED" in method:
@@ -100,7 +115,9 @@ def run_on_text(ticker: str, release_date: str, release_text: str, source: str, 
             "suggested_change_pct": call.suggested_change_pct,
         })
     if suspicious:
-        flags.insert(0, "Possible instructions aimed at the AI were found in the release: " + ", ".join(suspicious))
+        flags.insert(0, "Possible instructions aimed at the AI were found in the release: " + "; ".join(suspicious))
+    for problem in reversed(document_problems):
+        flags.insert(0, f"Wrong document? {problem}")
     if not estimates:
         flags.insert(0, f"No estimates found for {ticker} Q{extraction.fiscal_quarter} {extraction.fiscal_year} in estimates.csv.")
     if not guidance_verified:
@@ -116,7 +133,7 @@ def run_on_text(ticker: str, release_date: str, release_text: str, source: str, 
         "source": source,
         "metrics": rows,
         "guidance": guidance.model_dump(),
-        "overall": decide_overall(calls, guidance, suspicious),
+        "overall": decide_overall(calls, guidance, suspicious, document_problems),
         "flags": flags,
         "model": get_claude_model(),
         "prompts": [EXTRACT_PROMPT, CLASSIFY_PROMPT],

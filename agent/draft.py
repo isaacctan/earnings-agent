@@ -21,22 +21,18 @@ def build_note(result: dict) -> str:
         "",
         f"**Confidence:** {overall['confidence']}  |  **Why:** {overall['reason']} (rule {overall['rule']})",
         "",
-        "> Draft produced by the Earnings Revision Agent. Not final until an analyst approves it.",
-        "",
         "## Reported vs. our estimates",
         "",
-        "| Metric | Our estimate | Consensus | Reported | vs. ours | vs. consensus | Call | Suggested change |",
-        "|---|---|---|---|---|---|---|---|",
+        "| Metric | Our estimate | Reported | vs. ours | Call | Suggested change |",
+        "|---|---|---|---|---|---|",
     ]
     for row in result["metrics"]:
         unit = METRICS[row["metric"]]["unit"]
         pct = f"{row['pct']:+.1f}%" if row["pct"] is not None else "n/a"
-        street_pct = f"{row['consensus_pct']:+.1f}%" if row.get("consensus_pct") is not None else "n/a"
         change = f"{row['suggested_change_pct']:+.1f}%" if row["suggested_change_pct"] is not None else "-"
         lines.append(
             f"| {METRICS[row['metric']]['label']} | {_fmt(row['estimate'], unit)} | "
-            f"{_fmt(row.get('consensus'), unit)} | {_fmt(row['actual'], unit)} | {pct} | {street_pct} | "
-            f"{row['call']} | {change} |"
+            f"{_fmt(row['actual'], unit)} | {pct} | {row['call']} | {change} |"
         )
 
     lines += ["", "## What drove the variances", ""]
@@ -63,7 +59,10 @@ def build_note(result: dict) -> str:
             source = "ours" if r["base_source"] == "our estimate" else "consensus"
             lines.append(f"| {METRICS[r['metric']]['label']} | {_fmt(r['base'], unit)} | {source} | {_fmt(r['proposed'], unit)} |")
         lines.append("")
-        lines.append("Nothing is written to our estimates until an analyst approves these numbers.")
+        if first.get("locked"):
+            lines.append(f"Rule {overall['rule']} fired: no estimate changes can be saved from this run.")
+        elif first.get("held"):
+            lines.append("The headline is NEEDS REVIEW, so the proposals are held at the current numbers.")
 
     lines += ["", "## Check before approving", ""]
     if result["flags"]:
