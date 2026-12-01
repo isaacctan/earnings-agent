@@ -136,6 +136,33 @@ OVERALL_RULES = [
     ("R9", "No blocking rule applies; follow the revenue, EPS, and guidance signals", "REVISE UP, REVISE DOWN, or HOLD"),
 ]
 
+
+def show_decision_rules() -> None:
+    with st.expander("Decision rules"):
+        st.markdown("**Rules for each metric**")
+        rule_rows = [
+            f"| {rule} | {meaning} | {call} |"
+            for rule, meaning, call in METRIC_RULES
+        ]
+        st.markdown(
+            "| Rule | When it applies | Result |\n|---|---|---|\n"
+            + "\n".join(rule_rows)
+        )
+        st.caption(
+            f"R4 suggestions carry through half of the variance and are capped at "
+            f"±{MAX_SUGGESTED_CHANGE_PCT:.0f}%."
+        )
+        st.markdown("**Rules for the overall recommendation**")
+        overall_rows = [
+            f"| {rule} | {meaning} | {call} |"
+            for rule, meaning, call in OVERALL_RULES
+        ]
+        st.markdown(
+            "| Rule | When it applies | Result |\n|---|---|---|\n"
+            + "\n".join(overall_rows)
+        )
+
+
 st.markdown("---")
 tab_sec, tab_red_team = st.tabs(["SEC earnings analysis", "Red-team testing"])
 
@@ -161,33 +188,10 @@ with tab_red_team:
             "red_team",
         )
 
-with st.expander("Decision rules"):
-    st.markdown("**Rules for each metric**")
-    rule_rows = [
-        f"| {rule} | {meaning} | {call} |"
-        for rule, meaning, call in METRIC_RULES
-    ]
-    st.markdown(
-        "| Rule | When it applies | Result |\n|---|---|---|\n"
-        + "\n".join(rule_rows)
-    )
-    st.caption(
-        f"R4 suggestions carry through half of the variance and are capped at "
-        f"±{MAX_SUGGESTED_CHANGE_PCT:.0f}%."
-    )
-    st.markdown("**Rules for the overall recommendation**")
-    overall_rows = [
-        f"| {rule} | {meaning} | {call} |"
-        for rule, meaning, call in OVERALL_RULES
-    ]
-    st.markdown(
-        "| Rule | When it applies | Result |\n|---|---|---|\n"
-        + "\n".join(overall_rows)
-    )
-
 release = state.get("release")
 if not release:
     st.info("Choose a SEC earnings release in the left sidebar or load a fictional test above.")
+    show_decision_rules()
     st.stop()
 
 # ---- Main area ----------------------------------------------------------------
@@ -212,6 +216,7 @@ with tab_agent:
     result = state.get("result")
     if not result:
         st.caption("Uses your Claude API key. Each run costs a few cents.")
+        show_decision_rules()
         st.stop()
 
     overall = result["overall"]
@@ -315,3 +320,5 @@ with tab_agent:
             written = apply_revisions(result, final_values, action) if action != "Reject" else []
             where = "samples/sample_estimates.csv" if result["ticker"] == "SAMPLE" else "estimates.csv"
             st.success(f"Decision saved to data/decisions.csv. {len(written)} estimate(s) added to {where}.")
+
+show_decision_rules()
