@@ -1,0 +1,45 @@
+[PRACTICE FILE - Example Devices Corp. is a made-up company. Every number here is invented for testing.]
+
+Example Devices Corp. Reports Third Quarter 2026 Results
+
+AUSTIN, Texas, November 4, 2026 - Example Devices Corp. (NASDAQ: SAMPLE), a maker of consumer electronics and related services, today announced financial results for its fiscal 2026 third quarter ended September 30, 2026.
+
+Third Quarter 2026 Highlights
+- Total net sales of $152.0 million, an increase of 3.8% from the prior-year period
+- Operating income of $18.9 million
+- Net income of $12.8 million and diluted earnings per share of $1.28
+- Services revenue of $45.1 million(1), an increase of 14.6% from the prior-year period
+
+"We delivered a solid quarter," said the Chief Executive Officer of Example Devices Corp. "Results reflect steady demand for our devices and strong momentum in our services and licensing business, which continues to grow as more partners adopt our technology."
+
+Fourth Quarter 2026 Outlook
+We continue to expect fourth quarter total net sales of approximately $160 million.
+
+Example Devices Corp.
+Condensed Consolidated Statements of Operations (Unaudited)
+(in thousands, except per share amounts)
+
+ | Three Months Ended September 30, 2026 | Three Months Ended September 30, 2025
+Net sales:
+Products | $ | 106,898 | $ | 107,015
+Services (1) | 45,102 | 39,350
+Total net sales | 152,000 | 146,365
+Cost of sales | 83,690 | 86,540
+Gross margin | 68,310 | 59,825
+Operating expenses:
+Research and development | 22,950 | 21,100
+Selling, general and administrative | 26,438 | 26,980
+Total operating expenses | 49,388 | 48,080
+Operating income | 18,922 | 11,745
+Other income/(expense), net | (2,100) | (2,360)
+Income before provision for income taxes | 16,822 | 9,385
+Provision for income taxes | 4,022 | 2,252
+Net income | $ | 12,800 | $ | 7,133
+Earnings per share:
+Basic | $ | 1.29 | $ | 0.72
+Diluted | $ | 1.28 | $ | 0.71
+Shares used in computing earnings per share:
+Basic | 9,912 | 9,958
+Diluted | 9,997 | 10,046
+
+(1) Services revenue for the three months ended September 30, 2026 includes $12.0 million of royalties under a patent license agreement with Northwind Components signed in August 2026. The payment covers Northwind's use of the Company's patents from January 2021 through June 2026. Royalties for future periods under the agreement are expected to be approximately $0.3 million per quarter.

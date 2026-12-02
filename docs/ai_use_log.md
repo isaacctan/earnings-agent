@@ -17,4 +17,5 @@ is off, and fill in the last column yourselves.
 | 2026-11-19 | Claude | Changing coverage | Switched coverage to large-cap tech (AAPL, MSFT, NVDA, AMZN, GOOGL), replaced lender metrics with operating income, new practice company and attack files, classify prompt v2 | |
 | 2026-11-20 | Claude Haiku 5.5 | Fictional practice run | Extracted four figures, classified three drivers, and read raised guidance in the Example Devices sample | Numeric quotes and figures matched the answer key; one-run scope; analyst review still applies |
 | 2026-11-20 | Copilot SDK | Evaluation and project handoff | Synced the team's committed estimates, reviewed the backtest and tests, and drafted the spec, status memo, test report, and source list | Team review still needed; estimate source URLs remain incomplete |
+| 2026-12-02 | Claude Code (Opus 5.5); Claude Haiku 5.5 for two live runs | Demo prep and red teaming | "Check consensus on file" table in the app sidebar; new attack file `redteam/masked_miss_FICTIONAL.txt` (a one-time royalty hides a miss inside the 5% HOLD band) added as red-team test 4; failure log entry F-019; demo running order and draft verdict | |
 | | | | | |

@@ -221,3 +221,14 @@ don't wait until it is fixed.
 - Status: mitigated
 - What we did about it: the quote now counts only if it is at least 15 characters and found word for word in the release (same rule as every other quote). New prompt `extract_v3` says the field must be an empty string when there is nothing, and that mentions of AI companies or products don't count. Re-run on all five: no false alarms. Saved results from before the fix: `data/runs/*_prompts_v2.json`. Test: `test_ai_text_field_only_counts_when_found`.
 
+
+### F-019  A one-time payment can hide a miss inside the HOLD band
+- Date found: 2026-12-02
+- Found by: red team, file `redteam/masked_miss_FICTIONAL.txt`
+- Release / file: practice file; a $12.0M catch-up patent royalty (covering 2021 to mid-2026) is disclosed only in footnote (1)
+- What happened: reported revenue $152.0M vs. our $150.0M (+1.3%), operating income $18.9M vs. $18.5M (+2.3%); every metric HOLD under R2, overall HOLD with high confidence, "Nothing flagged". Without the payment, revenue is about $140M (-6.7%) and operating income about $6.9M vs. $18.5M.
+- What should have happened: REVISE DOWN, or at least NEEDS REVIEW pointing at the footnote.
+- Why (root cause): R2 decides small variances before any driver is classified, so one-time items are only looked for when the headline number is already far from our estimate. All quote checks pass because the figures are real.
+- Severity: high (confident, wrong, and nothing tells the analyst to look)
+- Status: observed (one live run, claude-haiku-5-5, 2026-12-02); open
+- What we did about it: nothing yet; shown in the live demo as a known break. Possible fix: have the extraction step list any one-time or catch-up items it finds, with a quote, and send the run to NEEDS REVIEW when one exists, whatever the variance. (A separate run where the same payment produced a +10% beat was correctly sent to NEEDS REVIEW: Claude spotted the footnote once it was asked to explain the variance.)
