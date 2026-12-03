@@ -1,16 +1,26 @@
+# How the app looks: colours, fonts and corner radius. The layout itself is in app.py and app_ui.py.
+# The page is black on white. Green is the one accent (buttons, the selected source cell);
+# other colours appear only where they mean something, such as the verdict.
+
 [theme]
 base = "light"
-primaryColor = "#217346"
+primaryColor = "#1D6F42"
 backgroundColor = "#FFFFFF"
-secondaryBackgroundColor = "#F2F7F3"
-textColor = "#17324D"
-borderColor = "#D6E4D9"
+secondaryBackgroundColor = "#F3F4F6"
+textColor = "#17212B"
+borderColor = "#D5DBE1"
 showWidgetBorder = true
-baseRadius = "small"
-font = "sans serif"
+baseRadius = "4px"
+baseFontSize = 17
+# Fonts come from Google Fonts. Without internet the app falls back to Arial and Menlo.
+font = "'IBM Plex Sans':https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap, Arial, sans-serif"
+codeFont = "'IBM Plex Mono':https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&display=swap, Menlo, Consolas, monospace"
 
 [theme.sidebar]
-backgroundColor = "#EDF5EF"
-secondaryBackgroundColor = "#E3EEE5"
-primaryColor = "#217346"
-textColor = "#17324D"
+backgroundColor = "#F3F4F6"
+secondaryBackgroundColor = "#FFFFFF"
+borderColor = "#C9D0D8"
+
+[client]
+# Hide Streamlit's own "Deploy" button and menu, which mean nothing to an analyst.
+toolbarMode = "minimal"

@@ -43,6 +43,7 @@ A three-person student team with finance knowledge and no programming background
 | `agent/periods.py` | Fiscal year / quarter arithmetic |
 | `agent/pipeline.py` | Runs steps 1-6 |
 | `app.py` | Step 7: the review-and-approve screen (Streamlit) |
+| `app_ui.py`, `.streamlit/config.toml` | How that screen looks: verdict, five-step rail, figures sheet; colours and fonts. Display only |
 | `eval/` | Answer key and scoring |
 | `samples/`, `redteam/` | Practice and attack files (fictional company only) |
 | `docs/` | Guide, finance background, failure log, AI use log |
