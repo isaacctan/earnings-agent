@@ -62,6 +62,7 @@ CSS = """<style>
 .ea-sheet tr.fig td.call {font-family:inherit; font-size:0.92rem; font-weight:700; text-align:left; white-space:normal; line-height:1.5;}
 .ea-sheet tr.fig td.call span {display:inline-block; white-space:nowrap;}
 .ea-sheet tr.fig td.wide {white-space:normal; font-weight:600;}
+.ea-sheet tr.fig td.wide span {display:inline; white-space:normal;}  /* a long guidance sentence must wrap, not widen the sheet */
 .ea-sheet td.plain {color:var(--ink);}
 .ea-rule {font-family:var(--mono); font-size:0.82rem; font-weight:500; color:var(--muted); border:1px solid var(--grid); padding:0 6px; margin-left:7px;}
 .ea-sheet tr.src td {border-top:none; padding:0 9px 10px 9px; font-size:0.92rem;}
